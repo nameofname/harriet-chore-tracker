@@ -3,7 +3,6 @@
 import argparse
 import json
 import sqlite3
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -21,9 +20,30 @@ def connect(path):
 
 
 def initialize(path):
+    """Create a fresh database or atomically upgrade the original schema."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    schema = (ROOT / 'schema.sql').read_text()
     with connect(path) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, description TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount != 0), request_id TEXT NOT NULL UNIQUE)")
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if version > 1:
+            raise RuntimeError('This database requires a newer version of the app.')
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='transactions'").fetchone()
+        if not exists:
+            db.executescript('BEGIN IMMEDIATE;\n' + schema + '\nCOMMIT;')
+        elif version == 0:
+            # SQLite's backup API includes committed data even if WAL is enabled.
+            from uuid import uuid4
+            backup = path.with_name(path.name + '.before-v1-' + uuid4().hex + '.bak')
+            with sqlite3.connect(backup) as destination:
+                db.backup(destination)
+            # All DDL and copying occur in one transaction; errors roll back.
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('ALTER TABLE transactions RENAME TO transactions_old')
+            db.execute(schema[:schema.index('PRAGMA user_version')])
+            db.execute('INSERT INTO transactions SELECT id, created_at, description, amount, request_id FROM transactions_old')
+            db.execute('DROP TABLE transactions_old')
+            db.execute('PRAGMA user_version = 1')
+            print(f'Database upgraded; backup saved to {backup}', flush=True)
 
 
 def snapshot(db):
@@ -62,8 +82,8 @@ def record(path, data):
         balance = db.execute('SELECT COALESCE(SUM(amount), 0) FROM transactions').fetchone()[0]
         if balance + amount < 0:
             raise ValueError('That amount is more than the available balance.')
-        db.execute('INSERT INTO transactions (created_at, description, amount, request_id) VALUES (?, ?, ?, ?)',
-                   (datetime.now(timezone.utc).isoformat(), description, amount, request_id))
+        db.execute('INSERT INTO transactions (description, amount, request_id) VALUES (?, ?, ?)',
+                   (description, amount, request_id))
         return snapshot(db)
 
 
@@ -122,8 +142,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--database', type=Path, default=ROOT / 'data' / 'chores.sqlite3')
+    parser.add_argument('--init-db', action='store_true', help='Create or migrate the database without starting the server')
     args = parser.parse_args()
     initialize(args.database)
+    if args.init_db:
+        print(f'Database ready: {args.database}')
+        return
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.database = args.database
     print(f"Harriet's Chore Tracker: http://127.0.0.1:{args.port}", flush=True)

@@ -27,3 +27,31 @@ Default chore amounts are in `CHORES` in `app.py`, in cents. Editing those and r
 ```sh
 python3 -m unittest discover -s tests -v
 ```
+
+## Schema, migrations, and starting over
+
+`schema.sql` is the schema for a fresh database. `initialize()` in `app.py` creates it automatically and upgrades older databases on startup. Schema versions are tracked with SQLite's `PRAGMA user_version`. The v1 migration preserves every existing transaction and creates a uniquely named `.bak` file next to the database before rebuilding the table.
+
+Create or migrate the database without starting the website:
+
+```sh
+python3 app.py --init-db
+```
+
+To start over, stop the server and close any database editor. Move `data/chores.sqlite3` to a backup location, then run the command above (or start the app normally). A new database starts at $0. Keep the old file if you may want to restore its history. Do not move an open database or separate it from active `-wal`/`-shm` files.
+
+You can also create a separate fresh database without touching the current one:
+
+```sh
+python3 app.py --init-db --database data/fresh.sqlite3
+python3 app.py --database data/fresh.sqlite3
+```
+
+Both `created_at` (UTC) and `request_id` now have database defaults. To add an opening balance manually in a SQL editor:
+
+```sql
+INSERT INTO transactions (description, amount)
+VALUES ('Opening balance', 500);
+```
+
+This adds $5 to the existing balance; it does not replace the balance. Save/commit editor changes before refreshing the site. The app still supplies request IDs for retry protection. All database files and backups under `data/` remain excluded from Git.
