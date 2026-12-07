@@ -55,3 +55,13 @@ VALUES ('Opening balance', 500);
 ```
 
 This adds $5 to the existing balance; it does not replace the balance. Save/commit editor changes before refreshing the site. The app still supplies request IDs for retry protection. All database files and backups under `data/` remain excluded from Git.
+
+## Desktop launcher (macOS)
+
+Double-click `Harriet’s Chore Tracker.command` to start the server if needed and open the tracker in your default browser. It resolves symlinks, so you can place a symlink on your Desktop:
+
+```sh
+ln -s "$HOME/projects/harriet-chore-tracker/Harriet’s Chore Tracker.command" "$HOME/Desktop/Harriet’s Chore Tracker.command"
+```
+
+The launcher opens Terminal, but the server runs in the background; you can close that Terminal window afterward. The server stops when your Mac shuts down. Startup output is saved to `data/server.log`, excluded from Git. If port 8000 is occupied by another app, the launcher reports an error rather than stopping that app. Python 3 must be available on your PATH.
