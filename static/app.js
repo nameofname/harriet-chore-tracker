@@ -20,6 +20,8 @@ setInterval(updateButtons, 250);
 function status(message, error = false) { $('status').textContent = message; $('status').classList.toggle('error', error); }
 function lock(value) { busy = value; updateButtons(); }
 function render(state) {
+  $('dev-banner').hidden = !state.dev;
+  document.title = state.dev ? 'TEST — Harriet’s Chore Tracker' : 'Harriet’s Chore Tracker';
   $('balance').textContent = money(state.balance);
   $('chores').replaceChildren();
   for (const chore of state.chores) {

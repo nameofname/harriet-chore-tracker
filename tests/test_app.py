@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import initialize, record, connect, snapshot, CHORES, delete_transaction
+from app import initialize, record, connect, snapshot, CHORES, delete_transaction, parse_args
 
 class LedgerTests(unittest.TestCase):
     def setUp(self):
@@ -70,6 +70,23 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(delete_transaction(self.path, payload)['balance'], 300)
         with self.assertRaises(ValueError):
             delete_transaction(self.path, dict(transaction_id='1', transaction_key='new'))
+
+    def test_dev_configuration_and_database_isolation(self):
+        normal, dev = parse_args([]), parse_args(['--dev'])
+        self.assertEqual(normal.port, 8000)
+        self.assertEqual(dev.port, 8001)
+        self.assertEqual(dev.database.name, 'chores-dev.sqlite3')
+        self.assertNotEqual(normal.database, dev.database)
+        self.assertEqual(parse_args(['--dev', '--port', '8123']).port, 8123)
+        self.chore()
+        test_path = Path(self.temp.name) / dev.database.name
+        initialize(test_path)
+        state = record(test_path, dict(type='chore', chore_id='playroom', request_id='dev'))
+        self.assertEqual(state['balance'], 600)
+        row = state['transactions'][0]
+        delete_transaction(test_path, dict(transaction_id=row['id'], transaction_key=row['request_id']))
+        with connect(self.path) as db:
+            self.assertEqual(snapshot(db)['balance'], 300)
 
     def test_database_defaults(self):
         with connect(self.path) as db:

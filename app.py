@@ -103,6 +103,8 @@ def delete_transaction(path, data):
 class Handler(BaseHTTPRequestHandler):
     def respond(self, status, body, content_type='application/json'):
         if content_type == 'application/json':
+            if 'balance' in body:
+                body = dict(body, dev=getattr(self.server, 'dev', False))
             body = json.dumps(body).encode()
         self.send_response(status)
         self.send_header('Content-Type', content_type)
@@ -152,18 +154,34 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(500, {'error': 'Could not save. Please try again.'})
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8000)
-    parser.add_argument('--database', type=Path, default=ROOT / 'data' / 'chores.sqlite3')
+    parser.add_argument('--port', type=int, help='Port (default: 8000, or 8001 with --dev)')
+    database_mode = parser.add_mutually_exclusive_group()
+    database_mode.add_argument('--dev', action='store_true', help='Use the separate test database and default port 8001')
+    database_mode.add_argument('--database', type=Path)
     parser.add_argument('--init-db', action='store_true', help='Create or migrate the database without starting the server')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.port is None:
+        args.port = 8001 if args.dev else 8000
+    if args.database is None:
+        args.database = ROOT / 'data' / ('chores-dev.sqlite3' if args.dev else 'chores.sqlite3')
+    return args
+
+
+def main():
+    args = parse_args()
+    if args.dev and args.database.exists() and (ROOT / 'data' / 'chores.sqlite3').exists():
+        if args.database.samefile(ROOT / 'data' / 'chores.sqlite3'):
+            raise RuntimeError('The dev database must not link to the real database.')
     initialize(args.database)
     if args.init_db:
         print(f'Database ready: {args.database}')
         return
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.database = args.database
+    server.dev = args.dev
+    print(f"Database: {args.database} ({'TEST MODE' if args.dev else 'normal mode'})", flush=True)
     print(f"Harriet's Chore Tracker: http://127.0.0.1:{args.port}", flush=True)
     try:
         server.serve_forever()

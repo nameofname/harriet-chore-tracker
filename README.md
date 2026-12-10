@@ -71,3 +71,17 @@ The launcher opens Terminal, but the server runs in the background; you can clos
 After a successful chore completion, its button shows a 10-second countdown. Other chores remain available. The cooldown is per browser tab and survives refreshing that tab; it is an accidental-click guard, not a server-enforced limit.
 
 Each history row has a Delete button with confirmation. Deletion permanently removes the transaction and recalculates the current and historical balances. Deleting earnings that have already been spent can make the balance negative; this reflects the remaining ledger. Back up the database if you may need to recover deleted records.
+
+## Test mode
+
+Run a separate test instance with:
+
+```sh
+python3 app.py --dev
+```
+
+Open http://127.0.0.1:8001. A **TEST MODE** banner and browser title distinguish it from the real tracker. Test mode starts at $0 and uses `data/chores-dev.sqlite3`; test transactions persist across restarts. The normal app continues to use `data/chores.sqlite3` on port 8000. Both instances can run at the same time, and the Desktop launcher still opens the normal app.
+
+`python3 app.py --dev --init-db` creates the test database without starting the server. To reset test data, stop the test server, close database editors, and move `data/chores-dev.sqlite3` aside; starting with `--dev` creates a new empty database. Do not move an open database or its active sidecar files. The test database is excluded from Git.
+
+You can override the test port with `--dev --port 8002`. `--dev` and `--database` cannot be combined, to prevent accidentally selecting the real database in test mode.
