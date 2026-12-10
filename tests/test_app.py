@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import initialize, record, connect, snapshot, CHORES
+from app import initialize, record, connect, snapshot, CHORES, delete_transaction
 
 class LedgerTests(unittest.TestCase):
     def setUp(self):
@@ -22,29 +22,54 @@ class LedgerTests(unittest.TestCase):
         initialize(self.path)
         with connect(self.path) as db:
             state = snapshot(db)
-        self.assertEqual(state['balance'], 3000)
+        self.assertEqual(state['balance'], 1800)
         self.assertEqual(len(state['transactions']), 5)
-        self.assertEqual(state['transactions'][-1]['balance'], 500)
+        self.assertEqual(state['transactions'][-1]['balance'], 300)
     def test_deduction_and_duplicate_retry(self):
         self.chore()
         self.chore()
         payload = dict(type='deduction', amount=125, description='Book', request_id='b')
         state = record(self.path, payload)
-        self.assertEqual(state['balance'], 375)
+        self.assertEqual(state['balance'], 175)
         self.assertEqual(record(self.path, payload), state)
         self.assertEqual(len(state['transactions']), 2)
     def test_invalid_deductions_do_not_change_balance(self):
         self.chore()
-        for amount in [0, -1, 501, 1.5, True, '100']:
+        for amount in [0, -1, 301, 1.5, True, '100']:
             with self.assertRaises(ValueError):
                 record(self.path, dict(type='deduction', amount=amount, description='Toy', request_id=str(amount)))
         with connect(self.path) as db:
-            self.assertEqual(snapshot(db)['balance'], 500)
+            self.assertEqual(snapshot(db)['balance'], 300)
     def test_exact_balance_and_invalid_chore(self):
         self.chore()
-        self.assertEqual(record(self.path, dict(type='deduction', amount=500, description='Paid out', request_id='b'))['balance'], 0)
+        self.assertEqual(record(self.path, dict(type='deduction', amount=300, description='Paid out', request_id='b'))['balance'], 0)
         with self.assertRaises(ValueError):
             self.chore('c', 'missing')
+
+    def test_delete_earnings_and_deductions(self):
+        state = self.chore()
+        earning = state['transactions'][0]
+        state = record(self.path, dict(type='deduction', amount=125, description='Book', request_id='b'))
+        spending = state['transactions'][0]
+        state = delete_transaction(self.path, dict(transaction_id=earning['id'], transaction_key=earning['request_id']))
+        self.assertEqual(state['balance'], -125)
+        self.assertEqual(state['transactions'][0]['balance'], -125)
+        state = delete_transaction(self.path, dict(transaction_id=spending['id'], transaction_key=spending['request_id']))
+        self.assertEqual(state['balance'], 0)
+        self.assertEqual(state['transactions'], [])
+        initialize(self.path)
+        with connect(self.path) as db:
+            self.assertEqual(snapshot(db)['transactions'], [])
+
+    def test_delete_retry_does_not_delete_reused_id(self):
+        original = self.chore()['transactions'][0]
+        payload = dict(transaction_id=original['id'], transaction_key=original['request_id'])
+        delete_transaction(self.path, payload)
+        new = self.chore('new')['transactions'][0]
+        self.assertEqual(new['id'], original['id'])
+        self.assertEqual(delete_transaction(self.path, payload)['balance'], 300)
+        with self.assertRaises(ValueError):
+            delete_transaction(self.path, dict(transaction_id='1', transaction_key='new'))
 
     def test_database_defaults(self):
         with connect(self.path) as db:

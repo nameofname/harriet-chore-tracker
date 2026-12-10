@@ -8,9 +8,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-CHORES = [("room", "Cleaning room", 500), ("playroom", "Cleaning play room", 1000),
-          ("dishwasher", "Unloading dishwasher", 500), ("clothes", "Putting away clothes", 500),
-          ("dog", "Picking up dog poops", 500)]
+CHORES = [("room", "Cleaning room", 300), ("playroom", "Cleaning play room", 600),
+          ("dishwasher", "Unloading dishwasher", 300), ("clothes", "Putting away clothes", 300),
+          ("dog", "Picking up dog poops", 300)]
 
 
 def connect(path):
@@ -47,7 +47,7 @@ def initialize(path):
 
 
 def snapshot(db):
-    rows = db.execute("SELECT id, created_at, description, amount FROM transactions ORDER BY id").fetchall()
+    rows = db.execute("SELECT id, created_at, description, amount, request_id FROM transactions ORDER BY id").fetchall()
     balance = 0
     transactions = []
     for row in rows:
@@ -84,6 +84,19 @@ def record(path, data):
             raise ValueError('That amount is more than the available balance.')
         db.execute('INSERT INTO transactions (description, amount, request_id) VALUES (?, ?, ?)',
                    (description, amount, request_id))
+        return snapshot(db)
+
+
+def delete_transaction(path, data):
+    transaction_id = data.get('transaction_id')
+    key = data.get('transaction_key')
+    if type(transaction_id) is not int or transaction_id <= 0 or not isinstance(key, str) or not key:
+        raise ValueError('Choose a valid transaction to delete.')
+    with connect(path) as db:
+        db.execute('BEGIN IMMEDIATE')
+        # Match the unique key too: SQLite can reuse a deleted row's numeric ID.
+        # Repeated delete requests are harmless, including after a lost response.
+        db.execute('DELETE FROM transactions WHERE id = ? AND request_id = ?', (transaction_id, key))
         return snapshot(db)
 
 
@@ -131,7 +144,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError('Invalid transaction.')
-            self.respond(200, record(self.server.database, data))
+            operation = delete_transaction if data.get('type') == 'delete' else record
+            self.respond(200, operation(self.server.database, data))
         except (ValueError, UnicodeError) as exc:
             self.respond(400, {'error': str(exc)})
         except sqlite3.Error:

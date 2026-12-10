@@ -65,3 +65,9 @@ ln -s "$HOME/projects/harriet-chore-tracker/Harriet’s Chore Tracker.command" "
 ```
 
 The launcher opens Terminal, but the server runs in the background; you can close that Terminal window afterward. The server stops when your Mac shuts down. Startup output is saved to `data/server.log`, excluded from Git. If port 8000 is occupied by another app, the launcher reports an error rather than stopping that app. Python 3 must be available on your PATH.
+
+## Correcting transactions and repeat clicks
+
+After a successful chore completion, its button shows a 10-second countdown. Other chores remain available. The cooldown is per browser tab and survives refreshing that tab; it is an accidental-click guard, not a server-enforced limit.
+
+Each history row has a Delete button with confirmation. Deletion permanently removes the transaction and recalculates the current and historical balances. Deleting earnings that have already been spent can make the balance negative; this reflects the remaining ledger. Back up the database if you may need to recover deleted records.
